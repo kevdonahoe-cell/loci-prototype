@@ -42,7 +42,8 @@ const SEED = {
   p.on('pageerror', e => errs.push(e.message));
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   const st = () => p.evaluate(() => JSON.parse(localStorage.getItem('memoryCastle.v1')));
-  const shot = (name) => p.screenshot({ path: SH + name });
+  fs.mkdirSync('/tmp/mc-shots', { recursive: true });
+  const shot = (name) => p.screenshot({ path: (/^(recall_|due_today_)/.test(name) ? SH : '/tmp/mc-shots/') + name });
   const aboveFold = async (sel) => {
     const box = await p.locator(sel).boundingBox();
     assert.ok(box, sel + ' missing');
@@ -53,7 +54,7 @@ const SEED = {
   await p.goto(U);
   await p.waitForSelector('text=Your castles');
   assert.equal((await p.textContent('.big')).trim(), '6');
-  assert.ok((await p.textContent('body')).includes('Prototype v0.4.1'));
+  assert.ok((await p.textContent('body')).includes('Prototype v0.4.2'));
   assert.equal((await st()).castles.length, 3);
 
   // ----- single-castle walk: castle is named before the first place, and still named later -----
@@ -66,6 +67,8 @@ const SEED = {
   assert.equal(await p.textContent('.cname'), 'King Street house');
   assert.equal(await p.textContent('.croute'), 'along Childhood home');
   assert.equal(await p.textContent('.stop'), 'Front door');
+  assert.equal(await p.locator('.image').count(), 1, 'walk through still shows the picture');
+  assert.equal(await p.locator('[data-act=showHint]').count(), 0);
   const castleBox = await aboveFold('.castlehere');
   const stopBox = await aboveFold('.stop');
   assert.ok(castleBox.y < stopBox.y, 'castle heading sits above the first stop');
@@ -105,9 +108,12 @@ const SEED = {
   assert.equal(await p.textContent('#bartitle'), 'King Street house');
   assert.equal(await p.textContent('#barsub'), 'Childhood home \u00b7 Today\u2019s practice');
   assert.equal(await p.textContent('.stop'), 'Front door');
+  assert.equal(await p.locator('.image').count(), 0, 'due today hides the picture');
+  assert.equal(await p.locator('[data-act=showHint]').count(), 1);
   assert.equal((await p.locator('p.soft.small').first().textContent()), '1 of 6');
   await aboveFold('.castlehere');
-  await shot('due_today_first_castle.png');
+  await aboveFold('text=Show me the words');
+  await shot('due_today_hidden.png');
   for (let i = 0; i < 3; i++) {
     if (i) await p.waitForSelector('.castlestay');
     assert.equal(await p.textContent('#bartitle'), 'King Street house');
@@ -121,9 +127,10 @@ const SEED = {
   assert.equal(await p.textContent('.stop'), 'Front door', 'same place name, different castle');
   assert.equal(await p.textContent('#bartitle'), "St Patrick's Cathedral");
   assert.ok((await p.textContent('#barsub')).includes('Today\u2019s practice'));
+  assert.equal(await p.locator('.image').count(), 0, 'the next castle also hides the picture');
   await aboveFold('.castlehere');
   await aboveFold('.stop');
-  await shot('due_today_next_castle.png');
+  await shot('due_today_changed.png');
 
   // ----- single-castle recall, including backwards (starts at the last place) -----
   await p.goto(U + '#/castle/cathedral');
@@ -133,10 +140,30 @@ const SEED = {
   assert.equal(await p.textContent('#barsub'), 'West door to the high altar · In order');
   assert.equal(await p.textContent('.cname'), "St Patrick's Cathedral");
   assert.equal(await p.textContent('.stop'), 'Front door');
+  assert.equal(await p.locator('.image').count(), 0, 'recall starts with the picture hidden');
+  assert.equal(await p.locator('.reveal').count(), 0);
+  assert.ok((await p.textContent('body')).includes('Picture your image at this place'));
+  assert.equal(await p.locator('[data-act=showHint]').count(), 1);
   await aboveFold('.castlehere');
+  await aboveFold('.stop');
+  await aboveFold('[data-act=showHint]');
   await aboveFold('text=Show me the words');
-  await shot('recall_in_order.png');
+  await shot('recall_initial.png');
+  await p.click('[data-act=showHint]');
+  await p.waitForSelector('.image');
+  assert.equal(await p.locator('.reveal').count(), 0, 'the hint does not show the words');
+  assert.ok((await p.textContent('.image')).includes('huge golden key'));
+  assert.equal(await p.locator('[data-act=showHint]').count(), 0);
+  assert.ok((await p.textContent('body')).includes('Now try the words'));
+  await shot('recall_hint.png');
   await p.click('text=Show me the words');
+  await p.waitForSelector('.reveal');
+  assert.ok((await p.textContent('.reveal')).includes('Welcome'));
+  assert.equal(await p.locator('.image').count(), 1, 'the words bring the picture back too');
+  assert.equal(await p.locator('.hintnote').count(), 1);
+  await shot('recall_revealed.png');
+  const hinted = JSON.stringify(await st());
+  assert.ok(!hinted.includes('imageHint'), 'the hint is not stored on the castle');
   await p.click('.rate .btn:has-text("Good")');
   await p.waitForSelector('text=Still in');
   assert.equal(await p.textContent('.stop'), 'Nave');
@@ -145,6 +172,8 @@ const SEED = {
   await p.click('text=Backwards (last to first)');
   await p.waitForSelector('text=You are in');
   assert.equal(await p.textContent('.stop'), 'Lady chapel', 'backwards still opens by naming the castle');
+  assert.equal(await p.locator('.image').count(), 0, 'backwards also hides the picture');
+  assert.equal(await p.locator('[data-act=showHint]').count(), 1);
   assert.equal(await p.textContent('#bartitle'), "St Patrick's Cathedral");
   assert.ok((await p.textContent('#barsub')).includes('Backwards'));
 
@@ -224,8 +253,8 @@ const SEED = {
   await p.evaluate(() => navigator.serviceWorker.ready);
   await p.reload();
   const keys = await p.evaluate(() => caches.keys());
-  assert.ok(keys.indexOf('memory-castle-v7') >= 0, 'cache ' + keys.join(','));
-  assert.ok(keys.indexOf('memory-castle-v6') < 0, 'old cache gone');
+  assert.ok(keys.indexOf('memory-castle-v8') >= 0, 'cache ' + keys.join(','));
+  assert.ok(keys.indexOf('memory-castle-v7') < 0, 'old cache gone');
   await ctx.setOffline(true);
   await p.reload();
   await p.waitForSelector('text=Your castles');

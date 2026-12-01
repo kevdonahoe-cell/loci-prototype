@@ -1,7 +1,7 @@
 /* Memory Castle prototype - vanilla JS, data stays in this browser (localStorage). */
 (function () {
   'use strict';
-  var KEY = 'memoryCastle.v1', NKEY = 'memoryCastle.notes.v1', VERSION = '0.4.1';
+  var KEY = 'memoryCastle.v1', NKEY = 'memoryCastle.notes.v1', VERSION = '0.4.2';
   var app = document.getElementById('app'), back = document.getElementById('back'),
       bar = document.getElementById('bar'), bartitle = document.getElementById('bartitle'),
       barsub = document.getElementById('barsub'), toastEl = document.getElementById('toast');
@@ -350,7 +350,7 @@
     h += '<div class="card ' + (d ? 'gold' : '') + '"><p>' + (d ? '<b>' + plural(d, 'piece is', 'pieces are') + '</b> due today.' : 'Nothing due today. \u2705') + '</p>' +
       (d ? '<button class="btn warm" data-act="practiseCastleDue" data-id="' + c.id + '">Practise what is due</button>' : '') + '</div>' +
       '<button class="btn primary" data-act="walk" data-id="' + c.id + '">Walk through my castle</button>' +
-      '<h3 style="margin-top:18px">Practise recall</h3><p class="small soft">You see the stop and your image, then try to remember the words.</p>' +
+      '<h3 style="margin-top:18px">Practise recall</h3><p class="small soft">You see the stop, picture your image, then try to remember the words.</p>' +
       '<button class="btn" data-act="practice" data-v="fwd" data-id="' + c.id + '">In order (first to last)</button>' +
       '<button class="btn" data-act="practice" data-v="back" data-id="' + c.id + '">Backwards (last to first)</button>' +
       '<button class="btn" data-act="practice" data-v="rand" data-id="' + c.id + '">Random stops</button>' +
@@ -411,7 +411,7 @@
   /* ---------- recall ---------- */
   function startSession(items, label, backTo, opts) {
     if (!items.length) { toast('There is nothing to practise here yet.'); return; }
-    ui.session = { items: items, i: 0, shown: false, label: label, back: backTo, tally: { missed: 0, hard: 0, good: 0, easy: 0 }, done: false };
+    ui.session = { items: items, i: 0, shown: false, imageHint: false, label: label, back: backTo, tally: { missed: 0, hard: 0, good: 0, easy: 0 }, done: false };
     for (var o in (opts || {})) ui.session[o] = opts[o];
     go('#/recall');
   }
@@ -431,23 +431,31 @@
     if (!k) { s.i++; if (s.i >= s.items.length) s.done = true; return vRecall(); }
     var prev = s.i > 0 ? s.items[s.i - 1] : null;
     var mode = s.i === 0 ? 'start' : (prev && prev.cid !== it.cid ? 'change' : 'stay');
+    var pic = String(k.image || '').trim();
     var h = whereAmI(c, mode) + '<div class="progress"><i style="width:' + Math.round(s.i / s.items.length * 100) + '%"></i></div><p class="soft small">' + (s.i + 1) + ' of ' + s.items.length + '</p>' +
       '<div class="stop">' + esc(k.stop || 'A stop') + '</div>' +
-      (s.hideImage && !s.shown ? '' : k.image ? '<div class="image">' + esc(k.image) + '</div>' : '<div class="card soft small">No image written for this stop.</div>');
-    if (!s.shown && s.hideImage) return h + '<p>Walk to this stop in your head. What was waiting here?</p><button class="btn warm" data-act="show">Show me</button>';
+      ((s.shown || s.imageHint) && pic ? '<div class="image">' + esc(pic) + '</div>' : '');
+    if (!s.shown && s.hideImage) return h + '<p>Picture this place and your image. What was waiting here?</p>' + imageHintBtn(pic, s) + '<button class="btn warm" data-act="show">Show me</button>';
     if (s.practiceOnly) {
-      h += '<div class="reveal">' + esc(k.text) + '</div><p><b>Did you remember it?</b></p><div class="rate">';
+      h += '<div class="reveal">' + esc(k.text) + '</div>' + imageHintNote(s) + '<p><b>Did you remember it?</b></p><div class="rate">';
       [['missed', 'No', 'm'], ['good', 'Yes', 'g']].forEach(function (r) { h += '<button class="btn ' + r[2] + '" data-act="rate" data-v="' + r[0] + '">' + r[1] + '</button>'; });
       return h + '</div>';
     }
-    if (!s.shown) return h + '<p>What words go with this place? Say them out loud or in your head, then check.</p><button class="btn warm" data-act="show">Show me the words</button>';
+    if (!s.shown) return h + '<p>' + (s.imageHint ? 'Now try the words. Say them out loud or in your head.' : 'Picture your image at this place, then recall the words. Say them out loud or in your head.') + '</p>' + imageHintBtn(pic, s) + '<button class="btn warm" data-act="show">Show me the words</button>';
     var now = SR.today(), early = SR.isEarly(k.sr, now);
-    h += '<div class="reveal">' + esc(k.text) + '</div><p><b>How did you go?</b></p>' + (early ? '<p class="small soft">Not due yet, so this is just practice. Only \u201cMissed\u201d will change your schedule.</p>' : '') + '<div class="rate">';
+    h += '<div class="reveal">' + esc(k.text) + '</div><p><b>How did you go?</b></p>' + imageHintNote(s) + (early ? '<p class="small soft">Not due yet, so this is just practice. Only \u201cMissed\u201d will change your schedule.</p>' : '') + '<div class="rate">';
     [['missed', 'Missed it', 'm'], ['hard', 'Hard', 'h'], ['good', 'Good', 'g'], ['easy', 'Easy', 'e']].forEach(function (r) {
       var nx = SR.apply(k.sr, r[0], now), hint = early && r[0] !== 'missed' ? 'no change' : SR.label(nx.interval);
       h += '<button class="btn ' + r[2] + '" data-act="rate" data-v="' + r[0] + '">' + r[1] + '<small>' + hint + '</small></button>';
     });
     return h + '</div>';
+  }
+  function imageHintBtn(pic, s) {
+    if (!pic || s.imageHint) return '';
+    return '<button class="btn" data-act="showHint">I\u2019m stuck \u2014 show image hint</button>';
+  }
+  function imageHintNote(s) {
+    return s.imageHint ? '<p class="small soft hintnote">Used image hint</p>' : '';
   }
 
   /* ---------- session notes ---------- */
@@ -764,11 +772,15 @@
       S.castles.forEach(function (c) { if (c.built) castleItems(c).forEach(function (it) { if (SR.isDue(chunk(c, it.kid).sr, t)) items.push(it); }); });
       startSession(items, 'Today\u2019s practice', '#/home');
     },
+    showHint: function () {
+      var s = ui.session; if (!s || s.shown || s.imageHint) return;
+      s.imageHint = true; logEvent('Asked for an image hint'); keepRender();
+    },
     show: function () { ui.session.shown = true; keepRender(); },
     rate: function (el) {
       var s = ui.session, it = s.items[s.i], c = castle(it.cid), k = chunk(c, it.kid), r = el.dataset.v;
       if (!s.practiceOnly) { k.sr = SR.apply(k.sr, r, SR.today()); delete k.orig; } s.tally[r]++; saveQuiet();
-      s.i++; s.shown = false; if (s.i >= s.items.length) s.done = true; render();
+      s.i++; s.shown = false; s.imageHint = false; if (s.i >= s.items.length) s.done = true; render();
     },
     /* backup */
     export: exportData, remindLater: function () { S.prefs.remindAfter = Date.now() + DAY; saveQuiet(); render(); },
