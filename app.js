@@ -1,9 +1,10 @@
 /* Memory Castle prototype - vanilla JS, data stays in this browser (localStorage). */
 (function () {
   'use strict';
-  var KEY = 'memoryCastle.v1', NKEY = 'memoryCastle.notes.v1', VERSION = '0.4.0';
+  var KEY = 'memoryCastle.v1', NKEY = 'memoryCastle.notes.v1', VERSION = '0.4.1';
   var app = document.getElementById('app'), back = document.getElementById('back'),
-      bartitle = document.getElementById('bartitle'), toastEl = document.getElementById('toast');
+      bar = document.getElementById('bar'), bartitle = document.getElementById('bartitle'),
+      barsub = document.getElementById('barsub'), toastEl = document.getElementById('toast');
 
   /* ---------- data ---------- */
   var S = load(), NT = loadNotes();
@@ -85,7 +86,7 @@
   window.addEventListener('hashchange', render);
 
   function render() {
-    var r = route(), c = castle(r.id), html = '', title = 'Memory Castle';
+    var r = route(), c = castle(r.id), html = '', title = 'Memory Castle', sub = '';
     if (ui.hashSeen !== location.hash) { ui.hashSeen = location.hash; ui.idea = null; }
     window.scrollTo(0, 0);
     back.hidden = r.name === 'home';
@@ -93,7 +94,7 @@
     switch (r.name) {
       case 'new': title = 'New castle'; html = vNew(); break;
       case 'paste': title = 'New castle'; html = vPaste(); break;
-      case 'intro': title = 'Practice castle'; html = vIntro(r.n); break;
+      case 'intro': title = 'Practice castle'; html = vIntro(r.n); if (r.n >= INTRO_STOP0 && r.n < INTRO_TRY && c) sub = activitySub(c, ''); break;
       case 'piece': title = r.n ? 'Stop ' + r.n : 'Your route'; html = vPiece(c, r.n); break;
       case 'preview': if (!ui.pasteText.trim()) { go('#/new'); return; } title = 'Step 1: the pieces'; html = vPreview(); break;
       case 'notes': title = 'Session notes'; html = vNotes(); break;
@@ -102,15 +103,27 @@
       case 'stops': title = 'Step 2: your route'; html = vStops(c); break;
       case 'images': title = 'Step 3: your images'; html = vImages(c, r.n); break;
       case 'castle': title = c.title; html = vCastle(c); break;
-      case 'walk': title = 'Walk through'; html = vWalk(c, r.n); break;
-      case 'recall': if (!ui.session) { go('#/home'); return; } title = ui.session.label; html = vRecall(); break;
+      case 'walk': html = vWalk(c, r.n); title = castleTitle(c); sub = activitySub(c, 'Walk through'); break;
+      case 'recall':
+        if (!ui.session) { go('#/home'); return; }
+        html = vRecall();
+        var rc = currentRecallCastle();
+        if (rc) { title = castleTitle(rc); sub = activitySub(rc, ui.session.label); }
+        else title = ui.session.label;
+        break;
       default: html = vHome();
     }
-    bartitle.textContent = title;
+    setBar(title, sub);
     var sc = screenInfo(r, c);
     if (sc.key !== ui.lastKey) { ui.lastKey = sc.key; Notes.addTrail(NT, 'screen', sc.name, sc.detail); saveNotes(); }
     setTimeout(autosizeAll, 0);
     app.innerHTML = html + '<div class="confused"><button class="linkbtn" data-act="confused">\ud83e\udd14 Something confused me</button></div>';
+  }
+
+  function setBar(title, sub) {
+    bartitle.textContent = title || 'Memory Castle';
+    if (sub) { barsub.hidden = false; barsub.textContent = sub; bar.classList.add('here'); }
+    else { barsub.hidden = true; barsub.textContent = ''; bar.classList.remove('here'); }
   }
 
   /* name of the current screen for the notes and trail (never includes the user's own words) */
@@ -267,7 +280,7 @@
     if (n === 2) return introBar(n) + '<h2>What makes a good image?</h2><div class="card"><p>Ordinary pictures fade. Strange ones stick. The best images are:</p><div class="chips">' + ['Big', 'Odd', 'Moving', 'Funny', 'Full of senses', 'With you in it'].map(function (t) { return '<span class="badge">' + t + '</span>'; }).join('') + '</div><p style="margin-top:10px">Let\u2019s walk through a practice house with <b>five things on a shopping list</b>. Read each image slowly and really picture it.</p></div>' + skip + introNav(n, 'Walk the house');
     if (n >= INTRO_STOP0 && n < INTRO_TRY) {
       var i = n - INTRO_STOP0, k = c.chunks[i], last = i === c.chunks.length - 1;
-      return introBar(n) + '<p class="soft small">Stop ' + (i + 1) + ' of ' + c.chunks.length + ' \u00b7 A simple house</p><div class="stop">' + esc(k.stop) + '</div>' +
+      return introBar(n) + whereAmI(c, i === 0 ? 'start' : 'stay') + '<p class="soft small">Stop ' + (i + 1) + ' of ' + c.chunks.length + '</p><div class="stop">' + esc(k.stop) + '</div>' +
         '<div class="card"><div class="small soft">Remember</div><div class="piece" style="font-size:24px">' + esc(k.text) + '</div></div>' +
         '<div class="image">' + esc(k.image) + '</div>' +
         '<p class="small soft" style="margin-bottom:6px">Why this image works:</p><div class="chips">' + k.why.map(function (t) { return '<span class="badge ok">' + esc(t) + '</span>'; }).join('') + '</div>' +
@@ -349,9 +362,43 @@
     return h;
   }
 
+  function normPlace(s) { return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function castleTitle(c) { return (c && String(c.title || '').replace(/\s+/g, ' ').trim()) || 'This castle'; }
+  function castleRoute(c) {
+    var route = c && String(c.route || '').replace(/\s+/g, ' ').trim();
+    var title = c && String(c.title || '').replace(/\s+/g, ' ').trim();
+    if (!route || (title && normPlace(route) === normPlace(title))) return '';
+    return route;
+  }
+  function activitySub(c, activity) {
+    var route = castleRoute(c);
+    if (route && activity) return route + ' \u00b7 ' + activity;
+    return route || activity || '';
+  }
+  /* Which castle this stop belongs to. A gold heading at the start and whenever the castle changes; a one-line reminder on the stops in between. */
+  function whereAmI(c, mode) {
+    if (!c) return '';
+    var title = castleTitle(c), route = castleRoute(c);
+    if (mode === 'stay') {
+      return '<p class="castlestay" data-where="stay">Still in <b>' + esc(title) + '</b>' +
+        (route ? '<span class="route"> \u00b7 ' + esc(route) + '</span>' : '') + '</p>';
+    }
+    var kicker = mode === 'change' ? 'Now you are in' : 'You are in';
+    return '<div class="card castlehere" data-where="' + mode + '"><p class="kicker">' + kicker + '</p>' +
+      '<h2 class="cname">' + esc(title) + '</h2>' +
+      (route ? '<p class="croute">along ' + esc(route) + '</p>' : '') + '</div>';
+  }
+  function currentRecallCastle() {
+    var s = ui.session;
+    if (!s || s.done || s.i >= s.items.length) return null;
+    var it = s.items[s.i];
+    return it ? castle(it.cid) : null;
+  }
+
   function vWalk(c, n) {
     var i = Math.min(Math.max(n, 0), c.chunks.length - 1), k = c.chunks[i], last = i === c.chunks.length - 1;
-    return '<div class="progress"><i style="width:' + Math.round((i + 1) / c.chunks.length * 100) + '%"></i></div><p class="soft small">Stop ' + (i + 1) + ' of ' + c.chunks.length + '</p>' +
+    return whereAmI(c, i === 0 ? 'start' : 'stay') +
+      '<div class="progress"><i style="width:' + Math.round((i + 1) / c.chunks.length * 100) + '%"></i></div><p class="soft small">Stop ' + (i + 1) + ' of ' + c.chunks.length + '</p>' +
       '<div class="stop">' + esc(k.stop || 'Stop ' + (i + 1)) + '</div>' +
       (k.image ? '<div class="image">' + esc(k.image) + '</div>' : '<div class="card soft">You have not made an image for this stop yet.</div>') +
       '<p class="soft small">Take a moment. See it in your mind.</p>' +
@@ -382,7 +429,9 @@
     }
     var it = s.items[s.i], c = castle(it.cid), k = c && chunk(c, it.kid);
     if (!k) { s.i++; if (s.i >= s.items.length) s.done = true; return vRecall(); }
-    var h = '<div class="progress"><i style="width:' + Math.round(s.i / s.items.length * 100) + '%"></i></div><p class="soft small">' + (s.i + 1) + ' of ' + s.items.length + ' \u00b7 ' + esc(c.title) + '</p>' +
+    var prev = s.i > 0 ? s.items[s.i - 1] : null;
+    var mode = s.i === 0 ? 'start' : (prev && prev.cid !== it.cid ? 'change' : 'stay');
+    var h = whereAmI(c, mode) + '<div class="progress"><i style="width:' + Math.round(s.i / s.items.length * 100) + '%"></i></div><p class="soft small">' + (s.i + 1) + ' of ' + s.items.length + '</p>' +
       '<div class="stop">' + esc(k.stop || 'A stop') + '</div>' +
       (s.hideImage && !s.shown ? '' : k.image ? '<div class="image">' + esc(k.image) + '</div>' : '<div class="card soft small">No image written for this stop.</div>');
     if (!s.shown && s.hideImage) return h + '<p>Walk to this stop in your head. What was waiting here?</p><button class="btn warm" data-act="show">Show me</button>';
