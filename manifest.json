@@ -2,6 +2,7 @@
   "name": "Memory Castle",
   "short_name": "Memory Castle",
   "description": "Build a memory palace for the words you want to keep. Everything stays on your phone.",
+  "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
