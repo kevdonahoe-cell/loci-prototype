@@ -54,7 +54,7 @@ const SEED = {
   await p.goto(U);
   await p.waitForSelector('text=Your castles');
   assert.equal((await p.textContent('.big')).trim(), '6');
-  assert.ok((await p.textContent('body')).includes('Prototype v0.4.2'));
+  assert.ok((await p.textContent('body')).includes('Prototype v0.4.3'));
   assert.equal((await st()).castles.length, 3);
 
   // ----- single-castle walk: castle is named before the first place, and still named later -----
@@ -253,8 +253,8 @@ const SEED = {
   await p.evaluate(() => navigator.serviceWorker.ready);
   await p.reload();
   const keys = await p.evaluate(() => caches.keys());
-  assert.ok(keys.indexOf('memory-castle-v8') >= 0, 'cache ' + keys.join(','));
-  assert.ok(keys.indexOf('memory-castle-v7') < 0, 'old cache gone');
+  assert.ok(keys.indexOf('memory-castle-v9') >= 0, 'cache ' + keys.join(','));
+  assert.ok(keys.indexOf('memory-castle-v8') < 0, 'old cache gone');
   await ctx.setOffline(true);
   await p.reload();
   await p.waitForSelector('text=Your castles');

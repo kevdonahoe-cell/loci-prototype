@@ -1,7 +1,21 @@
-var CACHE = 'memory-castle-v8';
+var CACHE = 'memory-castle-v9';
 var FILES = ['./', './index.html', './style.css', './app.js', './sr.js', './splitter.js', './ideas.js', './notes.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
+  // Static routes are an optional fast path (Chrome/Edge 123+, Safari 27+).
+  // A cold worker starts the network request immediately and still runs the
+  // fetch handler below, which reuses that same request via fetch(e.request).
+  // These file URLs are not versioned, so cache-first would keep the previous
+  // copy on the visit that should pick up an update. A failure here must not
+  // stop installation. Browsers without addRoutes skip this and use fetch only.
+  if (typeof e.addRoutes === 'function') {
+    try {
+      e.addRoutes({
+        condition: { requestMethod: 'GET', runningStatus: 'not-running' },
+        source: 'race-network-and-fetch-handler'
+      }).catch(function () {});
+    } catch (err) {}
+  }
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {

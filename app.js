@@ -1,7 +1,7 @@
 /* Memory Castle prototype - vanilla JS, data stays in this browser (localStorage). */
 (function () {
   'use strict';
-  var KEY = 'memoryCastle.v1', NKEY = 'memoryCastle.notes.v1', VERSION = '0.4.2';
+  var KEY = 'memoryCastle.v1', NKEY = 'memoryCastle.notes.v1', VERSION = '0.4.3';
   var app = document.getElementById('app'), back = document.getElementById('back'),
       bar = document.getElementById('bar'), bartitle = document.getElementById('bartitle'),
       barsub = document.getElementById('barsub'), toastEl = document.getElementById('toast');
@@ -175,9 +175,23 @@
     h += '<button class="btn" data-act="introStart">Practice castle: how it works</button>';
     h += '<button class="btn" data-act="goBackup">Back up or restore my castles</button>';
     h += '<button class="btn" data-act="goNotes">Share session notes' + (NT.notes.length ? ' (' + NT.notes.length + ')' : '') + '</button>';
-    if (!S.prefs.hideInstall) h += '<div class="card"><h3>Keep it on your home screen</h3><p class="small">On iPhone: tap the Share button, then \u201cAdd to Home Screen\u201d. On Android: open the browser menu and choose \u201cInstall app\u201d or \u201cAdd to Home screen\u201d.</p><button class="btn small" data-act="hideInstall">Got it</button></div>';
+    h += installCard();
     h += '<p class="soft small" style="text-align:center">Prototype v' + VERSION + ' \u00b7 your castles are saved only on this phone</p>';
     return h;
+  }
+
+  /* Chrome and Edge 158 and later, on desktop, get an Install button in the same style as the other buttons.
+     It stays hidden when the app is already open on its own, and after Not now.
+     Everywhere else, including iPhone, keeps the written Add to Home Screen note. */
+  function runningAsApp() { return !!(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)); }
+  function canWebInstall() { return !!(window.isSecureContext && typeof Navigator !== 'undefined' && typeof Navigator.prototype.install === 'function'); }
+  function installCard() {
+    if (S.prefs.hideInstall) return '';
+    if (canWebInstall()) {
+      if (runningAsApp()) return '';
+      return '<div class="card" id="installcard"><h3>Keep it on your home screen</h3><p class="small">Install Memory Castle so it opens like an app. Your castles stay on this phone.</p><button class="btn warm" data-act="installApp">Install</button><button class="btn small" data-act="hideInstall">Not now</button></div>';
+    }
+    return '<div class="card" id="installcard"><h3>Keep it on your home screen</h3><p class="small">On iPhone: tap the Share button, then \u201cAdd to Home Screen\u201d. On Android: open the browser menu and choose \u201cInstall app\u201d or \u201cAdd to Home screen\u201d.</p><button class="btn small" data-act="hideInstall">Got it</button></div>';
   }
 
   function vNew() {
@@ -459,7 +473,7 @@
   }
 
   /* ---------- session notes ---------- */
-  function notesExport() { return Notes.build(NT, { viewport: window.innerWidth + 'x' + window.innerHeight, homeScreenApp: !!(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)), version: VERSION }); }
+  function notesExport() { return Notes.build(NT, { viewport: window.innerWidth + 'x' + window.innerHeight, homeScreenApp: runningAsApp(), version: VERSION }); }
   function vNotes() {
     var x = notesExport(), h = '<h2>Share session notes</h2>' +
       '<div class="card"><p>When something confuses you, tap <b>\ud83e\udd14 Something confused me</b> at the bottom of any screen. It saves a short note on this phone with the time and the screen you were on.</p>' +
@@ -655,6 +669,18 @@
     clearNotes: function () { confirmBox('Clear all notes?', 'This removes your notes and the screen trail from this phone.', 'Yes, clear them', function () { NT = Notes.empty(); saveNotes(); keepRender(); }); }, goBackup: function () { go('#/backup'); }, goHome: function () { go('#/home'); },
     goBackSession: function () { go(ui.session ? ui.session.back : '#/home'); },
     hideInstall: function () { S.prefs.hideInstall = true; saveQuiet(); render(); },
+    installApp: function () {
+      if (typeof navigator.install !== 'function') return;
+      // Called directly from the click so the browser still sees the tap.
+      navigator.install().then(function () {
+        S.prefs.hideInstall = true; saveQuiet();
+        toast('Installed. You can open Memory Castle from your home screen.');
+        if (route().name === 'home') render();
+      }, function (err) {
+        if (!err || err.name === 'AbortError' || err.name === 'NotAllowedError') return;
+        toast('Sorry, I could not install it just now.');
+      });
+    },
     mode: function (el) { ui.mode = el.dataset.v; keepRender(); },
     level: function (el) { ui.level = parseInt(el.dataset.v, 10); keepRender(); },
     split: function () {
